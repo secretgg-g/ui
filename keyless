@@ -1,0 +1,990 @@
+-- ============================================================
+-- MEMO UI (FIXED SHOW/HIDE PILL LABEL + SLOW DRAG)
+-- 4 tabs (horizontal) | 2-Column Grid | No Scrollbar | MADE BY FRY
+-- ============================================================
+
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+local Workspace = game:GetService("Workspace")
+
+-- [ACCENT PRESETS]
+local AccentPresets = {
+    Blue      = Color3.fromRGB(0, 150, 255),
+    Cyan      = Color3.fromRGB(34, 211, 238),
+    Emerald   = Color3.fromRGB(16, 185, 129),
+    Rose      = Color3.fromRGB(244, 63, 94),
+    Violet    = Color3.fromRGB(168, 85, 247),
+    Amber     = Color3.fromRGB(245, 158, 11),
+}
+
+local AccentOrder = { "Blue", "Cyan", "Emerald", "Rose", "Violet", "Amber" }
+
+-- [ACCENT-MATCHED THEME BUILDER]
+local function buildMatchedThemeFromAccent(accentCol)
+    local function mix(darkBase, acc, amt)
+        return Color3.new(
+            math.clamp(darkBase.R + (acc.R - darkBase.R) * amt, 0, 1),
+            math.clamp(darkBase.G + (acc.G - darkBase.G) * amt, 0, 1),
+            math.clamp(darkBase.B + (acc.B - darkBase.B) * amt, 0, 1)
+        )
+    end
+
+    local deepVoid = Color3.fromRGB(10, 11, 15)
+    return {
+        BgMain = mix(deepVoid, accentCol, 0.085),
+        BgTop  = mix(deepVoid, accentCol, 0.130),
+        BgTab  = mix(deepVoid, accentCol, 0.185),
+        BgBtn  = mix(deepVoid, accentCol, 0.220),
+        Stroke = mix(deepVoid, accentCol, 0.420),
+    }
+end
+
+local initialMatched = buildMatchedThemeFromAccent(AccentPresets.Emerald)
+
+local T = {
+    WHITE        = Color3.fromRGB(255, 255, 255),
+    BG_MAIN      = initialMatched.BgMain,
+    BG_TOP       = initialMatched.BgTop,
+    BG_TAB       = initialMatched.BgTab,
+    BG_ROW       = Color3.fromRGB(25, 25, 25),
+    BG_BTN       = initialMatched.BgBtn,
+    TEXT_MAIN    = Color3.fromRGB(255, 255, 255),
+    TEXT_DIM     = Color3.fromRGB(168, 174, 188),
+    ACCENT       = AccentPresets.Emerald,
+    ACCENT_NAME  = "Emerald",
+    THEME_NAME   = "Emerald Match",
+    STROKE       = initialMatched.Stroke,
+    DOT_OFF      = Color3.fromRGB(82, 86, 98),
+    STATE_ON     = Color3.fromRGB(34, 197, 94),
+    STATE_OFF    = Color3.fromRGB(148, 152, 166),
+    DANGER       = Color3.fromRGB(239, 68, 68),
+}
+
+local function detectDeviceType()
+    if UserInputService.KeyboardEnabled and not UserInputService.TouchEnabled then
+        return "PC"
+    end
+    local cam = Workspace.CurrentCamera
+    if cam and cam.ViewportSize.X >= 900 and UserInputService.KeyboardEnabled then
+        return "PC"
+    end
+    return "Mobile"
+end
+
+local function addCorner(p, r)
+    local c = Instance.new("UICorner", p)
+    c.CornerRadius = UDim.new(0, r)
+    return c
+end
+
+local function addStroke(p, t, tr, col)
+    local s = Instance.new("UIStroke", p)
+    s.Color = col or T.STROKE
+    s.Thickness = t or 1
+    s.Transparency = tr or 0.5
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    return s
+end
+
+local function makeShimmerGradient(parent, baseCol, highlightCol, rotation)
+    local bright = highlightCol or baseCol:Lerp(T.WHITE, 0.68)
+    local deep = baseCol:Lerp(Color3.fromRGB(12, 14, 22), 0.52)
+    local grad = Instance.new("UIGradient")
+    grad.Rotation = rotation or 0
+    grad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0.00, deep),
+        ColorSequenceKeypoint.new(0.28, baseCol),
+        ColorSequenceKeypoint.new(0.50, bright),
+        ColorSequenceKeypoint.new(0.72, baseCol),
+        ColorSequenceKeypoint.new(1.00, deep),
+    })
+    grad.Parent = parent
+    return grad
+end
+
+local function setShimmerColors(grad, baseCol, highlightCol)
+    if not grad then return end
+    local bright = highlightCol or baseCol:Lerp(T.WHITE, 0.68)
+    local deep = baseCol:Lerp(Color3.fromRGB(12, 14, 22), 0.52)
+    grad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0.00, deep),
+        ColorSequenceKeypoint.new(0.28, baseCol),
+        ColorSequenceKeypoint.new(0.50, bright),
+        ColorSequenceKeypoint.new(0.72, baseCol),
+        ColorSequenceKeypoint.new(1.00, deep),
+    })
+end
+
+local function makeThemeWaveGradient(parent, baseSurfaceCol, accentCol, strength, rotation)
+    local sAmt = strength or 0.14
+    local lowCol = baseSurfaceCol:Lerp(Color3.fromRGB(6, 7, 10), 0.35)
+    local midCol = baseSurfaceCol
+    local waveCol = baseSurfaceCol:Lerp(accentCol, sAmt)
+    local grad = Instance.new("UIGradient")
+    grad.Rotation = rotation or 35
+    grad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0.00, lowCol),
+        ColorSequenceKeypoint.new(0.35, midCol),
+        ColorSequenceKeypoint.new(0.55, waveCol),
+        ColorSequenceKeypoint.new(0.78, midCol),
+        ColorSequenceKeypoint.new(1.00, lowCol),
+    })
+    grad.Parent = parent
+    return grad
+end
+
+local function setThemeWaveColors(grad, baseSurfaceCol, accentCol, strength)
+    if not grad then return end
+    local sAmt = strength or 0.14
+    local lowCol = baseSurfaceCol:Lerp(Color3.fromRGB(6, 7, 10), 0.35)
+    local midCol = baseSurfaceCol
+    local waveCol = baseSurfaceCol:Lerp(accentCol, sAmt)
+    grad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0.00, lowCol),
+        ColorSequenceKeypoint.new(0.35, midCol),
+        ColorSequenceKeypoint.new(0.55, waveCol),
+        ColorSequenceKeypoint.new(0.78, midCol),
+        ColorSequenceKeypoint.new(1.00, lowCol),
+    })
+end
+
+local function makeTintedColor(baseCol, accentCol, amount)
+    return baseCol:Lerp(accentCol, amount or 0.22)
+end
+
+local function clampFrameToViewport(frame, topPad)
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    local vp = cam.ViewportSize
+    local w = frame.AbsoluteSize.X
+    local h = frame.AbsoluteSize.Y
+    local minY = topPad or 8
+    local x = math.clamp(frame.AbsolutePosition.X, 8, math.max(8, vp.X - w - 8))
+    local y = math.clamp(frame.AbsolutePosition.Y, minY, math.max(minY, vp.Y - h - 8))
+    frame.Position = UDim2.new(0, x, 0, y)
+end
+
+local function makeDraggable(handle, target, onMoved, topPad)
+    local dragging, dragStart, startPos = false, nil, nil
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = target.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if not dragging then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            local delta = input.Position - dragStart
+            target.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
+            clampFrameToViewport(target, topPad or 44)
+            if onMoved then onMoved(target.Position) end
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+-- Slow, damped draggable helper (mabagal at smooth ang pag-follow)
+local function makeSlowDraggable(handle, target, onMoved, smoothness, topPad)
+    local dragging = false
+    local dragStart = nil
+    local startPos = nil
+    local targetPos = target.Position
+    local dragMovedDist = 0
+    local followAlpha = smoothness or 0.13
+
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = targetPos
+            dragMovedDist = 0
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if not dragging then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            local delta = input.Position - dragStart
+            dragMovedDist = delta.Magnitude
+
+            local cam = Workspace.CurrentCamera
+            local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+            local w = target.AbsoluteSize.X
+            local h = target.AbsoluteSize.Y
+            local minY = topPad or 8
+
+            local rawX = startPos.X.Offset + delta.X
+            local rawY = startPos.Y.Offset + delta.Y
+            local clampedX = math.clamp(rawX, 8, math.max(8, vp.X - w - 8))
+            local clampedY = math.clamp(rawY, minY, math.max(minY, vp.Y - h - 8))
+
+            targetPos = UDim2.new(0, clampedX, 0, clampedY)
+            if onMoved then onMoved(targetPos) end
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    RunService.RenderStepped:Connect(function(dt)
+        if not target or not target.Parent then return end
+        local alpha = 1 - math.pow(1 - followAlpha, dt * 60)
+        local curX = target.Position.X.Offset
+        local curY = target.Position.Y.Offset
+        local nextX = curX + (targetPos.X.Offset - curX) * alpha
+        local nextY = curY + (targetPos.Y.Offset - curY) * alpha
+        target.Position = UDim2.new(0, nextX, 0, nextY)
+    end)
+
+    return {
+        WasDragged = function()
+            return dragMovedDist > 6
+        end,
+    }
+end
+
+-- [MAIN UI CONSTRUCTOR]
+local MemoMenu = {}
+
+function MemoMenu:CreateWindow(titleText)
+    if CoreGui:FindFirstChild("MemoMenuUI") then
+        CoreGui.MemoMenuUI:Destroy()
+    end
+
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = "MemoMenuUI"
+    ScreenGui.ResetOnSpawn = false
+    ScreenGui.IgnoreGuiInset = true
+    ScreenGui.DisplayOrder = 25
+    ScreenGui.Parent = CoreGui
+
+    local DeviceModeOverride = "Auto"
+    local activeDevice = detectDeviceType()
+    local ConfirmOnClose = true
+    local MatchAccentTheme = true
+    local ModalOpen = false
+
+    local function getLayoutMetrics(dev)
+        local vp = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
+        if dev == "PC" then
+            local w = math.clamp(540, 360, vp.X - 32)
+            local h = math.clamp(330, 230, vp.Y - 96)
+            return {
+                winW = w,
+                winH = h,
+                uiScale = 1.10,
+                pillW = 114,
+                pillH = 30,
+                bannerW = 212,
+                bannerH = 34,
+                pos = UDim2.new(0.5, -math.floor(w / 2), 0.5, -math.floor(h / 2) + 14),
+            }
+        else
+            local w = math.clamp(470, 320, vp.X - 24)
+            local h = math.clamp(290, 210, vp.Y - 84)
+            return {
+                winW = w,
+                winH = h,
+                uiScale = 1.0,
+                pillW = 104,
+                pillH = 28,
+                bannerW = 188,
+                bannerH = 32,
+                pos = UDim2.new(0.5, -math.floor(w / 2), 0.5, -math.floor(h / 2) + 14),
+            }
+        end
+    end
+
+    local metrics = getLayoutMetrics(activeDevice)
+    local anchoredPos = metrics.pos
+
+    local Main = Instance.new("Frame")
+    Main.Name = "Main"
+    Main.Size = UDim2.new(0, metrics.winW, 0, metrics.winH)
+    Main.Position = UDim2.new(anchoredPos.X.Scale, anchoredPos.X.Offset, anchoredPos.Y.Scale, anchoredPos.Y.Offset + 18)
+    Main.BackgroundColor3 = T.WHITE
+    Main.BorderSizePixel = 0
+    Main.Parent = ScreenGui
+    addCorner(Main, 10)
+    local MainScale = Instance.new("UIScale")
+    MainScale.Scale = 0.92 * metrics.uiScale
+    MainScale.Parent = Main
+
+    local MainBgGrad = makeThemeWaveGradient(Main, T.BG_MAIN, T.ACCENT, 0.14, 32)
+    local MainStroke = addStroke(Main, 1.8, 0.15, T.WHITE)
+    local MainStrokeGrad = makeShimmerGradient(MainStroke, T.ACCENT, T.WHITE, 0)
+
+    -- [CLOSE CONFIRMATION ("ARE YOU SURE?") OVERLAY + DRAGGABLE CARD]
+    local CloseDimmer = Instance.new("Frame")
+    CloseDimmer.Name = "CloseConfirmDimmer"
+    CloseDimmer.Size = UDim2.new(1, 0, 1, 0)
+    CloseDimmer.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    CloseDimmer.BackgroundTransparency = 1
+    CloseDimmer.BorderSizePixel = 0
+    CloseDimmer.Active = true
+    CloseDimmer.Visible = false
+    CloseDimmer.ZIndex = 45
+    CloseDimmer.Parent = ScreenGui
+
+    local defaultConfirmPos = UDim2.new(0.5, -146, 0.5, -69)
+    local ConfirmCard = Instance.new("Frame")
+    ConfirmCard.Name = "AreYouSureCard"
+    ConfirmCard.Size = UDim2.new(0, 292, 0, 138)
+    ConfirmCard.Position = defaultConfirmPos
+    ConfirmCard.BackgroundColor3 = T.WHITE
+    ConfirmCard.BorderSizePixel = 0
+    ConfirmCard.ZIndex = 46
+    ConfirmCard.Parent = CloseDimmer
+    addCorner(ConfirmCard, 9)
+    local ConfirmScale = Instance.new("UIScale")
+    ConfirmScale.Scale = 0.90 * metrics.uiScale
+    ConfirmScale.Parent = ConfirmCard
+    local ConfirmBgGrad = makeThemeWaveGradient(ConfirmCard, T.BG_TOP, T.ACCENT, 0.16, 25)
+    local ConfirmStroke = addStroke(ConfirmCard, 1.5, 0.12, T.ACCENT)
+
+    local ConfirmDragBar = Instance.new("Frame")
+    ConfirmDragBar.Name = "ConfirmDragHandle"
+    ConfirmDragBar.Size = UDim2.new(1, 0, 0, 32)
+    ConfirmDragBar.Position = UDim2.new(0, 0, 0, 0)
+    ConfirmDragBar.BackgroundTransparency = 1
+    ConfirmDragBar.ZIndex = 47
+    ConfirmDragBar.Parent = ConfirmCard
+
+    local ConfirmAccentTop = Instance.new("Frame")
+    ConfirmAccentTop.Size = UDim2.new(1, -16, 0, 2)
+    ConfirmAccentTop.Position = UDim2.new(0, 8, 0, 0)
+    ConfirmAccentTop.BackgroundColor3 = T.WHITE
+    ConfirmAccentTop.BorderSizePixel = 0
+    ConfirmAccentTop.ZIndex = 48
+    ConfirmAccentTop.Parent = ConfirmCard
+    addCorner(ConfirmAccentTop, 1)
+    local ConfirmTopGrad = makeShimmerGradient(ConfirmAccentTop, T.ACCENT, T.WHITE, 0)
+
+    local ConfirmTitle = Instance.new("TextLabel")
+    ConfirmTitle.Size = UDim2.new(1, -24, 0, 24)
+    ConfirmTitle.Position = UDim2.new(0, 12, 0, 10)
+    ConfirmTitle.BackgroundTransparency = 1
+    ConfirmTitle.Text = "Are you sure?"
+    ConfirmTitle.TextColor3 = T.WHITE
+    ConfirmTitle.Font = Enum.Font.GothamBold
+    ConfirmTitle.TextSize = 14
+    ConfirmTitle.TextXAlignment = Enum.TextXAlignment.Left
+    ConfirmTitle.ZIndex = 48
+    ConfirmTitle.Parent = ConfirmCard
+
+    local ConfirmDesc = Instance.new("TextLabel")
+    ConfirmDesc.Size = UDim2.new(1, -24, 0, 38)
+    ConfirmDesc.Position = UDim2.new(0, 12, 0, 35)
+    ConfirmDesc.BackgroundTransparency = 1
+    ConfirmDesc.Text = "Are you sure you want to close the menu This will hide the interface from your screen"
+    ConfirmDesc.TextColor3 = T.TEXT_DIM
+    ConfirmDesc.Font = Enum.Font.Gotham
+    ConfirmDesc.TextSize = 11
+    ConfirmDesc.TextWrapped = true
+    ConfirmDesc.TextXAlignment = Enum.TextXAlignment.Left
+    ConfirmDesc.TextYAlignment = Enum.TextYAlignment.Top
+    ConfirmDesc.ZIndex = 48
+    ConfirmDesc.Parent = ConfirmCard
+
+    local CancelCloseBtn = Instance.new("TextButton")
+    CancelCloseBtn.Size = UDim2.new(0.45, 0, 0, 30)
+    CancelCloseBtn.Position = UDim2.new(0.035, 0, 1, -40)
+    CancelCloseBtn.BackgroundColor3 = T.BG_BTN
+    CancelCloseBtn.TextColor3 = T.WHITE
+    CancelCloseBtn.Font = Enum.Font.GothamSemibold
+    CancelCloseBtn.TextSize = 12
+    CancelCloseBtn.Text = "Cancel"
+    CancelCloseBtn.AutoButtonColor = false
+    CancelCloseBtn.ZIndex = 48
+    CancelCloseBtn.Parent = ConfirmCard
+    addCorner(CancelCloseBtn, 6)
+    local CancelStroke = addStroke(CancelCloseBtn, 1, 0.45, T.STROKE)
+
+    local ConfirmYesBtn = Instance.new("TextButton")
+    ConfirmYesBtn.Size = UDim2.new(0.45, 0, 0, 30)
+    ConfirmYesBtn.Position = UDim2.new(0.515, 0, 1, -40)
+    ConfirmYesBtn.BackgroundColor3 = makeTintedColor(T.BG_BTN, T.DANGER, 0.35)
+    ConfirmYesBtn.TextColor3 = T.WHITE
+    ConfirmYesBtn.Font = Enum.Font.GothamBold
+    ConfirmYesBtn.TextSize = 12
+    ConfirmYesBtn.Text = "Close Menu"
+    ConfirmYesBtn.AutoButtonColor = false
+    ConfirmYesBtn.ZIndex = 48
+    ConfirmYesBtn.Parent = ConfirmCard
+    addCorner(ConfirmYesBtn, 6)
+    local YesStroke = addStroke(ConfirmYesBtn, 1, 0.2, T.DANGER)
+
+    makeDraggable(ConfirmDragBar, ConfirmCard, function(pos)
+        defaultConfirmPos = pos
+    end)
+
+    local function DestroyWindowAnimated()
+        local outPos = UDim2.new(Main.Position.X.Scale, Main.Position.X.Offset, Main.Position.Y.Scale, Main.Position.Y.Offset + 16)
+        TweenService:Create(Main, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Position = outPos }):Play()
+        TweenService:Create(CloseDimmer, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { BackgroundTransparency = 1 }):Play()
+        local scTw = TweenService:Create(MainScale, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.90 * metrics.uiScale })
+        scTw:Play()
+        scTw.Completed:Connect(function()
+            if ScreenGui then ScreenGui:Destroy() end
+        end)
+    end
+
+    local function OpenCloseConfirm()
+        if not ConfirmOnClose then
+            DestroyWindowAnimated()
+            return
+        end
+        if ModalOpen then return end
+        ModalOpen = true
+        CloseDimmer.Visible = true
+        CloseDimmer.BackgroundTransparency = 1
+        ConfirmCard.Position = UDim2.new(defaultConfirmPos.X.Scale, defaultConfirmPos.X.Offset, defaultConfirmPos.Y.Scale, defaultConfirmPos.Y.Offset + 12)
+        ConfirmScale.Scale = 0.88 * metrics.uiScale
+
+        TweenService:Create(CloseDimmer, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 0.45,
+        }):Play()
+        TweenService:Create(ConfirmCard, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Position = defaultConfirmPos,
+        }):Play()
+        TweenService:Create(ConfirmScale, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            Scale = metrics.uiScale,
+        }):Play()
+    end
+
+    local function CloseConfirmModal()
+        if not ModalOpen then return end
+        ModalOpen = false
+        TweenService:Create(CloseDimmer, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            BackgroundTransparency = 1,
+        }):Play()
+        TweenService:Create(ConfirmCard, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            Position = UDim2.new(ConfirmCard.Position.X.Scale, ConfirmCard.Position.X.Offset, ConfirmCard.Position.Y.Scale, ConfirmCard.Position.Y.Offset + 10),
+        }):Play()
+        local scTw = TweenService:Create(ConfirmScale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            Scale = 0.90 * metrics.uiScale,
+        })
+        scTw:Play()
+        scTw.Completed:Connect(function()
+            if not ModalOpen and CloseDimmer then
+                CloseDimmer.Visible = false
+            end
+        end)
+    end
+
+    CancelCloseBtn.MouseEnter:Connect(function()
+        TweenService:Create(CancelCloseBtn, TweenInfo.new(0.14), { BackgroundColor3 = makeTintedColor(T.BG_BTN, T.ACCENT, 0.22) }):Play()
+        TweenService:Create(CancelStroke, TweenInfo.new(0.14), { Color = T.ACCENT, Transparency = 0.15 }):Play()
+    end)
+    CancelCloseBtn.MouseLeave:Connect(function()
+        TweenService:Create(CancelCloseBtn, TweenInfo.new(0.14), { BackgroundColor3 = T.BG_BTN }):Play()
+        TweenService:Create(CancelStroke, TweenInfo.new(0.14), { Color = T.STROKE, Transparency = 0.45 }):Play()
+    end)
+    CancelCloseBtn.MouseButton1Click:Connect(function()
+        CloseConfirmModal()
+    end)
+
+    ConfirmYesBtn.MouseEnter:Connect(function()
+                TweenService:Create(ConfirmYesBtn, TweenInfo.new(0.14), { BackgroundColor3 = T.DANGER }):Play()
+        TweenService:Create(YesStroke, TweenInfo.new(0.14), { Transparency = 0.0 }):Play()
+    end)
+    ConfirmYesBtn.MouseLeave:Connect(function()
+        TweenService:Create(ConfirmYesBtn, TweenInfo.new(0.14), { BackgroundColor3 = makeTintedColor(T.BG_BTN, T.DANGER, 0.35) }):Play()
+        TweenService:Create(YesStroke, TweenInfo.new(0.14), { Transparency = 0.2 }):Play()
+    end)
+    ConfirmYesBtn.MouseButton1Click:Connect(function()
+        ModalOpen = false
+        DestroyWindowAnimated()
+    end)
+
+    -- [DRAGGABLE SHOW / HIDE PILL (WITH DEDICATED NAME LABEL + SLOW FOLLOW)]
+    local vpInit = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
+    local initialPillPos = UDim2.new(0, math.floor(vpInit.X * 0.5 - math.floor(metrics.pillW / 2)), 0, 8)
+    local HidePill = Instance.new("TextButton")
+    HidePill.Name = "DraggableShowHidePill"
+    HidePill.Size = UDim2.new(0, metrics.pillW, 0, metrics.pillH)
+    HidePill.Position = initialPillPos
+    HidePill.BackgroundColor3 = T.WHITE
+    HidePill.Text = ""
+    HidePill.AutoButtonColor = false
+    HidePill.Active = true
+    HidePill.ZIndex = 35
+    HidePill.Parent = ScreenGui
+    addCorner(HidePill, 7)
+    local HidePillScale = Instance.new("UIScale")
+    HidePillScale.Scale = metrics.uiScale
+    HidePillScale.Parent = HidePill
+    local HidePillBgGrad = makeThemeWaveGradient(HidePill, T.BG_TOP, T.ACCENT, 0.18, 0)
+    local HidePillStroke = addStroke(HidePill, 1.5, 0.12, T.WHITE)
+    local HidePillGrad = makeShimmerGradient(HidePillStroke, T.ACCENT, T.WHITE, 0)
+
+    local HidePillDot = Instance.new("Frame")
+    HidePillDot.Name = "Dot"
+    HidePillDot.Size = UDim2.new(0, 7, 0, 7)
+    HidePillDot.Position = UDim2.new(0, 9, 0.5, -3.5)
+    HidePillDot.BackgroundColor3 = T.ACCENT
+    HidePillDot.BorderSizePixel = 0
+    HidePillDot.ZIndex = 36
+    HidePillDot.Parent = HidePill
+    addCorner(HidePillDot, 999)
+
+    local HidePillLabel = Instance.new("TextLabel")
+    HidePillLabel.Name = "StateLabel"
+    HidePillLabel.Size = UDim2.new(1, -24, 1, 0)
+    HidePillLabel.Position = UDim2.new(0, 20, 0, 0)
+    HidePillLabel.BackgroundTransparency = 1
+    HidePillLabel.Text = "HIDE"
+    HidePillLabel.TextColor3 = T.WHITE
+    HidePillLabel.Font = Enum.Font.GothamBold
+    HidePillLabel.TextSize = 11
+    HidePillLabel.TextXAlignment = Enum.TextXAlignment.Center
+    HidePillLabel.TextYAlignment = Enum.TextYAlignment.Center
+    HidePillLabel.ZIndex = 36
+    HidePillLabel.Parent = HidePill
+
+    local pillDrag = makeSlowDraggable(HidePill, HidePill, function(pos)
+        initialPillPos = pos
+    end, 0.13, 8)
+
+    -- [TOP-RIGHT TOGGLE BANNER]
+    local TopBanner = Instance.new("Frame")
+    TopBanner.Name = "TopToggleBanner"
+    TopBanner.Size = UDim2.new(0, metrics.bannerW, 0, metrics.bannerH)
+    TopBanner.Position = UDim2.new(1, 24, 0, 48)
+    TopBanner.BackgroundColor3 = T.BG_TOP
+    TopBanner.BorderSizePixel = 0
+    TopBanner.Visible = false
+    TopBanner.ZIndex = 30
+    TopBanner.Parent = ScreenGui
+    addCorner(TopBanner, 7)
+    local BannerScale = Instance.new("UIScale")
+    BannerScale.Scale = 0.94 * metrics.uiScale
+    BannerScale.Parent = TopBanner
+    local BannerStroke = addStroke(TopBanner, 1.4, 0.1, T.ACCENT)
+
+    local BannerAccentBar = Instance.new("Frame")
+    BannerAccentBar.Size = UDim2.new(0, 4, 1, -8)
+    BannerAccentBar.Position = UDim2.new(0, 6, 0, 4)
+    BannerAccentBar.BackgroundColor3 = T.ACCENT
+    BannerAccentBar.BorderSizePixel = 0
+    BannerAccentBar.ZIndex = 31
+    BannerAccentBar.Parent = TopBanner
+    addCorner(BannerAccentBar, 2)
+
+    local BannerLabel = Instance.new("TextLabel")
+    BannerLabel.Size = UDim2.new(1, -68, 1, -3)
+    BannerLabel.Position = UDim2.new(0, 15, 0, 0)
+    BannerLabel.BackgroundTransparency = 1
+    BannerLabel.Text = "Feature"
+    BannerLabel.TextColor3 = T.WHITE
+    BannerLabel.Font = Enum.Font.GothamBold
+    BannerLabel.TextSize = 11
+    BannerLabel.TextXAlignment = Enum.TextXAlignment.Left
+    BannerLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    BannerLabel.ZIndex = 31
+    BannerLabel.Parent = TopBanner
+
+    local BannerStatusPill = Instance.new("TextLabel")
+    BannerStatusPill.Size = UDim2.new(0, 44, 0, 18)
+    BannerStatusPill.Position = UDim2.new(1, -50, 0.5, -10)
+    BannerStatusPill.BackgroundColor3 = T.BG_MAIN
+    BannerStatusPill.Text = "ON"
+    BannerStatusPill.TextColor3 = T.STATE_ON
+    BannerStatusPill.Font = Enum.Font.GothamBold
+    BannerStatusPill.TextSize = 10
+    BannerStatusPill.ZIndex = 31
+    BannerStatusPill.Parent = TopBanner
+    addCorner(BannerStatusPill, 5)
+    local BannerPillStroke = addStroke(BannerStatusPill, 1, 0.2, T.STATE_ON)
+
+    local BannerTimerBg = Instance.new("Frame")
+    BannerTimerBg.Size = UDim2.new(1, -12, 0, 2)
+    BannerTimerBg.Position = UDim2.new(0, 6, 1, -4)
+    BannerTimerBg.BackgroundColor3 = T.BG_MAIN
+    BannerTimerBg.BorderSizePixel = 0
+    BannerTimerBg.ZIndex = 31
+    BannerTimerBg.Parent = TopBanner
+    addCorner(BannerTimerBg, 1)
+
+    local BannerTimerFill = Instance.new("Frame")
+    BannerTimerFill.Size = UDim2.new(1, 0, 1, 0)
+    BannerTimerFill.BackgroundColor3 = T.ACCENT
+    BannerTimerFill.BorderSizePixel = 0
+    BannerTimerFill.ZIndex = 32
+    BannerTimerFill.Parent = BannerTimerBg
+    addCorner(BannerTimerFill, 1)
+
+    local bannerSeq = 0
+    local function ShowTopToggleBanner(featureName, isEnabled)
+        bannerSeq += 1
+        local curSeq = bannerSeq
+
+        local bw = TopBanner.Size.X.Offset
+        local shownPos = UDim2.new(1, -(bw + 14), 0, 48)
+        local hiddenPos = UDim2.new(1, 28, 0, 48)
+
+        BannerLabel.Text = featureName
+        BannerStatusPill.Text = isEnabled and "ON" or "OFF"
+        BannerStatusPill.TextColor3 = isEnabled and T.STATE_ON or T.STATE_OFF
+        BannerPillStroke.Color = isEnabled and T.STATE_ON or T.STATE_OFF
+        BannerAccentBar.BackgroundColor3 = isEnabled and T.ACCENT or T.STATE_OFF
+        BannerStroke.Color = isEnabled and T.ACCENT or T.STROKE
+        BannerTimerFill.BackgroundColor3 = isEnabled and T.ACCENT or T.STATE_OFF
+        BannerTimerFill.Size = UDim2.new(1, 0, 1, 0)
+
+        TopBanner.Visible = true
+        TopBanner.Position = hiddenPos
+        BannerScale.Scale = 0.92 * metrics.uiScale
+        TweenService:Create(TopBanner, TweenInfo.new(0.26, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Position = shownPos,
+        }):Play()
+        TweenService:Create(BannerScale, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            Scale = metrics.uiScale,
+        }):Play()
+
+        local showDuration = 1.55
+        TweenService:Create(BannerTimerFill, TweenInfo.new(showDuration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), {
+            Size = UDim2.new(0, 0, 1, 0),
+        }):Play()
+
+        task.delay(showDuration, function()
+            if bannerSeq ~= curSeq or not ScreenGui.Parent then return end
+            local outTw = TweenService:Create(TopBanner, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+                Position = hiddenPos,
+            })
+            TweenService:Create(BannerScale, TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+                Scale = 0.94 * metrics.uiScale,
+            }):Play()
+            outTw:Play()
+            outTw.Completed:Connect(function()
+                if bannerSeq == curSeq then
+                    TopBanner.Visible = false
+                end
+            end)
+        end)
+    end
+
+    -- Top Bar (Drag handle)
+    local TopBar = Instance.new("Frame")
+    TopBar.Size = UDim2.new(1, 0, 0, 34)
+    TopBar.BackgroundColor3 = T.WHITE
+    TopBar.BorderSizePixel = 0
+    TopBar.Parent = Main
+    addCorner(TopBar, 10)
+    local TopBarBgGrad = makeThemeWaveGradient(TopBar, T.BG_TOP, T.ACCENT, 0.16, 0)
+
+    local TopBarMask = Instance.new("Frame")
+    TopBarMask.Size = UDim2.new(1, 0, 0.5, 0)
+    TopBarMask.Position = UDim2.new(0, 0, 0.5, 0)
+    TopBarMask.BackgroundColor3 = T.WHITE
+    TopBarMask.BorderSizePixel = 0
+    TopBarMask.Parent = TopBar
+    local TopMaskBgGrad = makeThemeWaveGradient(TopBarMask, T.BG_TOP, T.ACCENT, 0.16, 0)
+
+    local TopAccentBar = Instance.new("Frame")
+    TopAccentBar.Size = UDim2.new(1, 0, 0, 2.5)
+    TopAccentBar.Position = UDim2.new(0, 0, 1, -2.5)
+    TopAccentBar.BackgroundColor3 = T.WHITE
+    TopAccentBar.BorderSizePixel = 0
+    TopAccentBar.Parent = TopBar
+    local TopAccentGrad = makeShimmerGradient(TopAccentBar, T.ACCENT, T.WHITE, 0)
+
+    local Title = Instance.new("TextLabel")
+    Title.Size = UDim2.new(1, -155, 1, 0)
+    Title.Position = UDim2.new(0, 14, 0, 0)
+    Title.BackgroundTransparency = 1
+    Title.Text = titleText or "MEMO UI"
+    Title.TextColor3 = T.WHITE
+    Title.Font = Enum.Font.GothamBold
+    Title.TextSize = 13
+    Title.TextXAlignment = Enum.TextXAlignment.Left
+    Title.Parent = TopBar
+
+    local AccentBadge = Instance.new("TextLabel")
+    AccentBadge.Size = UDim2.new(0, 74, 0, 20)
+    AccentBadge.Position = UDim2.new(1, -138, 0.5, -10)
+    AccentBadge.BackgroundColor3 = T.BG_MAIN
+    AccentBadge.Text = string.upper(T.ACCENT_NAME)
+    AccentBadge.TextColor3 = T.ACCENT
+    AccentBadge.Font = Enum.Font.GothamBold
+    AccentBadge.TextSize = 10
+    AccentBadge.Parent = TopBar
+    addCorner(AccentBadge, 5)
+    local AccentBadgeStroke = addStroke(AccentBadge, 1.25, 0.12, T.ACCENT)
+
+    local HideWinBtn = Instance.new("TextButton")
+    HideWinBtn.Size = UDim2.new(0, 26, 0, 34)
+    HideWinBtn.Position = UDim2.new(1, -60, 0, 0)
+    HideWinBtn.BackgroundTransparency = 1
+    HideWinBtn.Text = "-"
+    HideWinBtn.TextColor3 = T.TEXT_DIM
+    HideWinBtn.Font = Enum.Font.GothamBold
+    HideWinBtn.TextSize = 16
+    HideWinBtn.Parent = TopBar
+
+    local CloseBtn = Instance.new("TextButton")
+    CloseBtn.Size = UDim2.new(0, 34, 0, 34)
+    CloseBtn.Position = UDim2.new(1, -34, 0, 0)
+    CloseBtn.BackgroundTransparency = 1
+    CloseBtn.Text = "X"
+    CloseBtn.TextColor3 = Color3.fromRGB(255, 80, 80)
+    CloseBtn.Font = Enum.Font.GothamBold
+    CloseBtn.TextSize = 14
+    CloseBtn.Parent = TopBar
+
+    makeDraggable(TopBar, Main, function(pos)
+        anchoredPos = pos
+    end)
+
+    -- Tab Container (Horizontal)
+    local TabContainer = Instance.new("Frame")
+    TabContainer.Size = UDim2.new(1, -20, 0, 28)
+    TabContainer.Position = UDim2.new(0, 10, 0, 42)
+    TabContainer.BackgroundTransparency = 1
+    TabContainer.Parent = Main
+
+    local TabLayout = Instance.new("UIListLayout")
+    TabLayout.FillDirection = Enum.FillDirection.Horizontal
+    TabLayout.Padding = UDim.new(0, 6)
+    TabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    TabLayout.Parent = TabContainer
+
+    -- Page Container (2-Column Grid)
+    local PageContainer = Instance.new("Frame")
+    PageContainer.Size = UDim2.new(1, -20, 1, -80)
+    PageContainer.Position = UDim2.new(0, 10, 0, 74)
+    PageContainer.BackgroundTransparency = 1
+    PageContainer.ClipsDescendants = true
+    PageContainer.Parent = Main
+
+    local Pages = {}
+    local TabRegistry = {}
+    local ToggleRegistry = {}
+    local ButtonRegistry = {}
+    local ActiveTabName = nil
+    local AnimationEnabled = true
+    local ShimmerSpeed = 0.85
+    local AnimClock = 0
+    local IsHidden = false
+    local VisibilitySeq = 0
+    local ToggleKeyCode = Enum.KeyCode.RightShift
+
+    local function SyncTabWidths()
+        local count = 0
+        for _ in pairs(TabRegistry) do count += 1 end
+        if count <= 0 then return end
+        local totalW = TabContainer.AbsoluteSize.X
+        if totalW <= 0 then totalW = metrics.winW - 20 end
+        local pad = 6 * (count - 1)
+        local eachW = math.max(54, math.floor((totalW - pad) / count))
+        for _, item in pairs(TabRegistry) do
+            item.Btn.Size = UDim2.new(0, eachW, 1, 0)
+        end
+    end
+
+    local function ApplyDeviceLayout()
+        local chosen = (DeviceModeOverride == "Auto") and detectDeviceType() or DeviceModeOverride
+        activeDevice = chosen
+        metrics = getLayoutMetrics(chosen)
+        anchoredPos = metrics.pos
+
+        Main.Size = UDim2.new(0, metrics.winW, 0, metrics.winH)
+        if not IsHidden then
+            Main.Position = anchoredPos
+            MainScale.Scale = metrics.uiScale
+        end
+
+        HidePill.Size = UDim2.new(0, metrics.pillW, 0, metrics.pillH)
+        HidePillScale.Scale = metrics.uiScale
+
+        TopBanner.Size = UDim2.new(0, metrics.bannerW, 0, metrics.bannerH)
+        BannerScale.Scale = metrics.uiScale
+
+        if ModalOpen then
+            ConfirmScale.Scale = metrics.uiScale
+        end
+
+        SyncTabWidths()
+    end
+
+    local function RefreshVisuals()
+        setThemeWaveColors(MainBgGrad, T.BG_MAIN, T.ACCENT, 0.14)
+        setThemeWaveColors(TopBarBgGrad, T.BG_TOP, T.ACCENT, 0.16)
+        setThemeWaveColors(TopMaskBgGrad, T.BG_TOP, T.ACCENT, 0.16)
+        setThemeWaveColors(HidePillBgGrad, T.BG_TOP, T.ACCENT, 0.18)
+        setThemeWaveColors(ConfirmBgGrad, T.BG_TOP, T.ACCENT, 0.16)
+
+        TweenService:Create(AccentBadge, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            BackgroundColor3 = T.BG_MAIN,
+        }):Play()
+        TweenService:Create(TopBanner, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            BackgroundColor3 = T.BG_TOP,
+        }):Play()
+        TweenService:Create(BannerStatusPill, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            BackgroundColor3 = T.BG_MAIN,
+        }):Play()
+        TweenService:Create(CancelCloseBtn, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            BackgroundColor3 = T.BG_BTN,
+        }):Play()
+
+        setShimmerColors(MainStrokeGrad, T.ACCENT, T.WHITE)
+        setShimmerColors(TopAccentGrad, T.ACCENT, T.WHITE)
+        setShimmerColors(HidePillGrad, T.ACCENT, T.WHITE)
+        setShimmerColors(ConfirmTopGrad, T.ACCENT, T.WHITE)
+        ConfirmStroke.Color = T.ACCENT
+
+        HidePillDot.BackgroundColor3 = IsHidden and T.STATE_OFF or T.ACCENT
+        HidePillLabel.Text = IsHidden and "SHOW" or "HIDE"
+
+        AccentBadge.Text = string.upper(T.ACCENT_NAME)
+        AccentBadge.TextColor3 = T.ACCENT
+        AccentBadgeStroke.Color = T.ACCENT
+
+        for tabName, item in pairs(TabRegistry) do
+            local isActive = (tabName == ActiveTabName)
+            setShimmerColors(item.IndicatorGrad, T.ACCENT, T.WHITE)
+            item.Indicator.Visible = isActive
+            item.Stroke.Color = isActive and T.ACCENT or T.STROKE
+            item.Stroke.Transparency = isActive and 0.10 or 0.58
+
+            TweenService:Create(item.Btn, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                BackgroundColor3 = isActive and makeTintedColor(T.BG_TAB, T.ACCENT, 0.52) or T.BG_TAB,
+                TextColor3 = isActive and T.WHITE or T.TEXT_DIM,
+            }):Play()
+        end
+
+        for _, tItem in ipairs(ToggleRegistry) do
+            local onState = tItem.GetState()
+            TweenService:Create(tItem.Dot, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                BackgroundColor3 = onState and T.ACCENT or T.DOT_OFF,
+            }):Play()
+            TweenService:Create(tItem.Btn, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                BackgroundColor3 = onState and makeTintedColor(T.BG_BTN, T.ACCENT, 0.28) or T.BG_BTN,
+            }):Play()
+            TweenService:Create(tItem.Stroke, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Color = onState and T.ACCENT or T.STROKE,
+                Transparency = onState and 0.20 or 0.68,
+            }):Play()
+        end
+
+        for _, bItem in ipairs(ButtonRegistry) do
+            TweenService:Create(bItem.Btn, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                BackgroundColor3 = T.BG_BTN,
+            }):Play()
+            TweenService:Create(bItem.Stroke, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Color = T.ACCENT,
+                Transparency = 0.50,
+            }):Play()
+        end
+    end
+
+    local function SyncThemeWithAccent(labelOverride)
+        if not MatchAccentTheme then return end
+        local matched = buildMatchedThemeFromAccent(T.ACCENT)
+        T.BG_MAIN = matched.BgMain
+        T.BG_TOP  = matched.BgTop
+        T.BG_TAB  = matched.BgTab
+        T.BG_BTN  = matched.BgBtn
+        T.STROKE  = matched.Stroke
+        T.THEME_NAME = labelOverride or (T.ACCENT_NAME .. " Match")
+    end
+
+    function MemoMenu:SetMatchAccentTheme(enabled)
+        MatchAccentTheme = not not enabled
+        if MatchAccentTheme then
+            SyncThemeWithAccent()
+            RefreshVisuals()
+        end
+    end
+
+    function MemoMenu:SetConfirmOnClose(enabled)
+        ConfirmOnClose = not not enabled
+    end
+
+    function MemoMenu:SetDeviceMode(mode)
+        if mode == "Auto" or mode == "PC" or mode == "Mobile" then
+            DeviceModeOverride = mode
+            ApplyDeviceLayout()
+            return activeDevice
+        end
+        return activeDevice
+    end
+
+    function MemoMenu:GetDeviceMode()
+        return activeDevice, DeviceModeOverride
+    end
+
+    function MemoMenu:SetVisible(visibleState, silentBanner)
+        local targetHidden = not not (not visibleState)
+        if IsHidden == targetHidden and Main.Visible == (not targetHidden) then
+            return
+        end
+        IsHidden = targetHidden
+        VisibilitySeq += 1
+        local curSeq = VisibilitySeq
+
+        HidePillLabel.Text = IsHidden and "SHOW" or "HIDE"
+        HidePillDot.BackgroundColor3 = IsHidden and T.STATE_OFF or T.ACCENT
+        HidePillScale.Scale = 0.92 * metrics.uiScale
+        TweenService:Create(HidePillScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            Scale = metrics.uiScale,
+        }):Play()
+
+        if IsHidden then
+            local hidePos = UDim2.new(anchoredPos.X.Scale, anchoredPos.X.Offset, anchoredPos.Y.Scale, anchoredPos.Y.Offset + 16)
+            TweenService:Create(Main, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+                Position = hidePos,
+            }):Play()
+            local scTw = TweenService:Create(MainScale, TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+                Scale = 0.90 * metrics.uiScale,
+            })
+            scTw:Play()
+            scTw.Completed:Connect(function(st)
+                if st == Enum.PlaybackState.Completed and VisibilitySeq == curSeq and IsHidden then
+                    Main.Visible = false
+                    Main.Position = anchoredPos
+                end
+            end)
+            if not silentBanner then
+                ShowTopToggleBanner("UI Visibility", false)
+            end
+        else
+            Main.Visible = true
+            Main.Position = UDim2.new(anchoredPos.X.Scale, anchoredPos.X.Offset, anchoredPos.Y.Scale, anchoredPos.Y.Offset + 14)
+            MainScale.Scale = 0.92 * metrics.uiScale
+            TweenService:Create(Main, TweenInfo.new(0.26, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Position = anchoredPos,
+            }):Play()
+            TweenService:Create(MainScale, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+                Scale = metrics.uiScale,
+            }):Play()
+            if not silentBanner then
+                ShowTopToggleBanner("UI Visibility", true)
+            end
+        end
+    end
+
+    function MemoMenu:Toggle(silentBanner)
+        self:SetVisible(IsHidden, silentBanner)
+        return not IsHidden
+    end
+
+    function MemoMenu:SetToggleKey(keyCode)
+        if typeof(keyCode) == "EnumItem" and keyCode.EnumType == Enum.KeyCode then
+            ToggleKeyCode = keyCode
+        end
+    e
