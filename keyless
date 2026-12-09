@@ -987,4 +987,444 @@ function MemoMenu:CreateWindow(titleText)
         if typeof(keyCode) == "EnumItem" and keyCode.EnumType == Enum.KeyCode then
             ToggleKeyCode = keyCode
         end
-    e
+        end
+
+    HideWinBtn.MouseEnter:Connect(function()
+        TweenService:Create(HideWinBtn, TweenInfo.new(0.14), { TextColor3 = T.ACCENT }):Play()
+    end)
+    HideWinBtn.MouseLeave:Connect(function()
+        TweenService:Create(HideWinBtn, TweenInfo.new(0.14), { TextColor3 = T.TEXT_DIM }):Play()
+    end)
+    HideWinBtn.MouseButton1Click:Connect(function()
+        MemoMenu:SetVisible(false, false)
+    end)
+
+    HidePill.MouseButton1Click:Connect(function()
+        if pillDrag and pillDrag.WasDragged() then return end
+        MemoMenu:Toggle(false)
+    end)
+
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if gameProcessed then return end
+        if input.KeyCode == ToggleKeyCode or input.KeyCode == Enum.KeyCode.Insert then
+            MemoMenu:Toggle(false)
+        end
+    end)
+
+    CloseBtn.MouseEnter:Connect(function()
+        TweenService:Create(CloseBtn, TweenInfo.new(0.14), { TextColor3 = Color3.fromRGB(255, 130, 130) }):Play()
+    end)
+    CloseBtn.MouseLeave:Connect(function()
+        TweenService:Create(CloseBtn, TweenInfo.new(0.14), { TextColor3 = Color3.fromRGB(255, 80, 80) }):Play()
+    end)
+    CloseBtn.MouseButton1Click:Connect(function()
+        OpenCloseConfirm()
+    end)
+
+    if Workspace.CurrentCamera then
+        Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+            if DeviceModeOverride == "Auto" then
+                ApplyDeviceLayout()
+            end
+        end)
+    end
+
+    function MemoMenu:SetAccent(accentOrName)
+        if typeof(accentOrName) == "Color3" then
+            T.ACCENT = accentOrName
+            T.ACCENT_NAME = "Custom"
+        elseif type(accentOrName) == "string" and AccentPresets[accentOrName] then
+            T.ACCENT = AccentPresets[accentOrName]
+            T.ACCENT_NAME = accentOrName
+        end
+
+        SyncThemeWithAccent()
+
+        AccentBadge.Size = UDim2.new(0, 82, 0, 22)
+        AccentBadge.Position = UDim2.new(1, -140, 0.5, -11)
+        TweenService:Create(AccentBadge, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            Size = UDim2.new(0, 74, 0, 20),
+            Position = UDim2.new(1, -138, 0.5, -10),
+        }):Play()
+
+        RefreshVisuals()
+    end
+
+    function MemoMenu:CycleAccent()
+        local idx = table.find(AccentOrder, T.ACCENT_NAME) or 0
+        local nextName = AccentOrder[(idx % #AccentOrder) + 1]
+        self:SetAccent(nextName)
+        return nextName
+    end
+
+    function MemoMenu:SetThemeColor(themeInput, labelName)
+        if typeof(themeInput) == "Color3" then
+            local matched = buildMatchedThemeFromAccent(themeInput)
+            T.BG_MAIN = matched.BgMain
+            T.BG_TOP  = matched.BgTop
+            T.BG_TAB  = matched.BgTab
+            T.BG_BTN  = matched.BgBtn
+            T.STROKE  = matched.Stroke
+            T.THEME_NAME = labelName or "Custom"
+        elseif type(themeInput) == "string" and AccentPresets[themeInput] then
+            self:SetAccent(themeInput)
+            return
+        elseif type(themeInput) == "table" then
+            local baseAcc = (typeof(themeInput.Accent) == "Color3") and themeInput.Accent or T.ACCENT
+            local matched = buildMatchedThemeFromAccent(baseAcc)
+            T.BG_MAIN = (typeof(themeInput.BgMain) == "Color3") and themeInput.BgMain or matched.BgMain
+            T.BG_TOP  = (typeof(themeInput.BgTop) == "Color3") and themeInput.BgTop or matched.BgTop
+            T.BG_TAB  = (typeof(themeInput.BgTab) == "Color3") and themeInput.BgTab or matched.BgTab
+            T.BG_BTN  = (typeof(themeInput.BgBtn) == "Color3") and themeInput.BgBtn or matched.BgBtn
+            T.STROKE  = (typeof(themeInput.Stroke) == "Color3") and themeInput.Stroke or matched.Stroke
+            T.THEME_NAME = labelName or themeInput.Name or "Custom"
+        end
+        RefreshVisuals()
+    end
+
+    function MemoMenu:CycleTheme()
+        return self:CycleAccent()
+    end
+
+    function MemoMenu:SetAccentAnimation(enabled, speed)
+        AnimationEnabled = not not enabled
+        if type(speed) == "number" and speed > 0 then
+            ShimmerSpeed = speed
+        end
+        if not AnimationEnabled then
+            MainStrokeGrad.Offset = Vector2.zero
+            TopAccentGrad.Offset = Vector2.zero
+            HidePillGrad.Offset = Vector2.zero
+            ConfirmTopGrad.Offset = Vector2.zero
+            MainBgGrad.Offset = Vector2.zero
+            TopBarBgGrad.Offset = Vector2.zero
+            TopMaskBgGrad.Offset = Vector2.zero
+            HidePillBgGrad.Offset = Vector2.zero
+            ConfirmBgGrad.Offset = Vector2.zero
+            MainStroke.Transparency = 0.30
+            for _, item in pairs(TabRegistry) do
+                item.IndicatorGrad.Offset = Vector2.zero
+            end
+        end
+    end
+
+    -- Animated Theme Wave + Accent Shimmer Loop
+    RunService.RenderStepped:Connect(function(dt)
+        if not ScreenGui.Parent or not AnimationEnabled then return end
+        AnimClock += dt * ShimmerSpeed
+
+        local sweepOffset = Vector2.new(math.sin(AnimClock * 1.55) * 0.48, 0)
+        MainStrokeGrad.Offset = sweepOffset
+        TopAccentGrad.Offset = sweepOffset
+        HidePillGrad.Offset = sweepOffset
+        ConfirmTopGrad.Offset = sweepOffset
+
+        local themeWaveOffset = Vector2.new(math.sin(AnimClock * 0.85) * 0.36, math.cos(AnimClock * 0.65) * 0.22)
+        MainBgGrad.Offset = themeWaveOffset
+        TopBarBgGrad.Offset = Vector2.new(math.cos(AnimClock * 1.1) * 0.35, 0)
+        TopMaskBgGrad.Offset = TopBarBgGrad.Offset
+        HidePillBgGrad.Offset = sweepOffset
+        ConfirmBgGrad.Offset = themeWaveOffset
+
+        local breathe = 0.5 + (0.5 * math.sin(AnimClock * 2.4))
+        MainStroke.Transparency = 0.12 + (0.26 * (1 - breathe))
+        AccentBadgeStroke.Transparency = 0.06 + (0.26 * (1 - breathe))
+
+        for tabName, item in pairs(TabRegistry) do
+            if tabName == ActiveTabName and item.Indicator.Visible then
+                item.IndicatorGrad.Offset = sweepOffset
+                local w = 0.54 + (0.28 * breathe)
+                item.Indicator.Size = UDim2.new(w, 0, 0, 2.5)
+                item.Indicator.Position = UDim2.new((1 - w) * 0.5, 0, 1, -2.5)
+            end
+        end
+    end)
+
+    -- Tab Creation Function
+    function MemoMenu:CreateTab(name)
+        local TabBtn = Instance.new("TextButton")
+        TabBtn.Size = UDim2.new(0, 100, 1, 0)
+        TabBtn.BackgroundColor3 = T.BG_TAB
+        TabBtn.TextColor3 = T.TEXT_DIM
+        TabBtn.Font = Enum.Font.GothamSemibold
+        TabBtn.TextSize = 12
+        TabBtn.Text = name
+        TabBtn.AutoButtonColor = false
+        TabBtn.Parent = TabContainer
+        addCorner(TabBtn, 5)
+        local tabStroke = addStroke(TabBtn, 1, 0.58, T.STROKE)
+
+        local tabIndicator = Instance.new("Frame")
+        tabIndicator.Size = UDim2.new(0.68, 0, 0, 2.5)
+        tabIndicator.Position = UDim2.new(0.16, 0, 1, -2.5)
+        tabIndicator.BackgroundColor3 = T.WHITE
+        tabIndicator.BorderSizePixel = 0
+        tabIndicator.Visible = false
+        tabIndicator.Parent = TabBtn
+        addCorner(tabIndicator, 1)
+        local tabIndicatorGrad = makeShimmerGradient(tabIndicator, T.ACCENT, T.WHITE, 0)
+
+        local Page = Instance.new("ScrollingFrame")
+        Page.Size = UDim2.new(1, 0, 1, 0)
+        Page.Position = UDim2.new(0, 0, 0, 0)
+        Page.BackgroundTransparency = 1
+        Page.BorderSizePixel = 0
+        Page.ScrollBarThickness = 0
+        Page.Visible = false
+        Page.Parent = PageContainer
+
+        local Grid = Instance.new("UIGridLayout")
+        Grid.CellSize = UDim2.new(0.485, 0, 0, 30)
+        Grid.CellPadding = UDim2.new(0.03, 0, 0, 6)
+        Grid.SortOrder = Enum.SortOrder.LayoutOrder
+        Grid.Parent = Page
+
+        Pages[name] = Page
+        TabRegistry[name] = {
+            Btn = TabBtn,
+            Stroke = tabStroke,
+            Indicator = tabIndicator,
+            IndicatorGrad = tabIndicatorGrad,
+        }
+        SyncTabWidths()
+
+        TabBtn.MouseEnter:Connect(function()
+            if ActiveTabName ~= name then
+                TweenService:Create(TabBtn, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    BackgroundColor3 = makeTintedColor(T.BG_TAB, T.ACCENT, 0.24),
+                    TextColor3 = T.WHITE,
+                }):Play()
+                TweenService:Create(tabStroke, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    Color = T.ACCENT,
+                    Transparency = 0.25,
+                }):Play()
+            end
+        end)
+
+        TabBtn.MouseLeave:Connect(function()
+            if ActiveTabName ~= name then
+                TweenService:Create(TabBtn, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    BackgroundColor3 = T.BG_TAB,
+                    TextColor3 = T.TEXT_DIM,
+                }):Play()
+                TweenService:Create(tabStroke, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    Color = T.STROKE,
+                    Transparency = 0.58,
+                }):Play()
+            end
+        end)
+
+        TabBtn.MouseButton1Click:Connect(function()
+            if ActiveTabName == name then return end
+            ActiveTabName = name
+            for _, p in pairs(Pages) do p.Visible = false end
+            Page.Visible = true
+            Page.Position = UDim2.new(0, 0, 0, 8)
+            TweenService:Create(Page, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Position = UDim2.new(0, 0, 0, 0),
+            }):Play()
+            RefreshVisuals()
+        end)
+
+        if not ActiveTabName then
+            ActiveTabName = name
+            Page.Visible = true
+            RefreshVisuals()
+        end
+
+        return {
+            AddToggle = function(self, text, default, callback)
+                local isOn = default or false
+
+                local ToggleBtn = Instance.new("TextButton")
+                ToggleBtn.BackgroundColor3 = isOn and makeTintedColor(T.BG_BTN, T.ACCENT, 0.28) or T.BG_BTN
+                ToggleBtn.TextColor3 = T.WHITE
+                ToggleBtn.Font = Enum.Font.Gotham
+                ToggleBtn.TextSize = 12
+                ToggleBtn.Text = text .. ": " .. (isOn and "ON" or "OFF")
+                ToggleBtn.AutoButtonColor = false
+                ToggleBtn.Parent = Page
+                addCorner(ToggleBtn, 5)
+                local btnScale = Instance.new("UIScale")
+                btnScale.Scale = 1
+                btnScale.Parent = ToggleBtn
+                local tStroke = addStroke(ToggleBtn, 1, isOn and 0.20 or 0.68, isOn and T.ACCENT or T.STROKE)
+
+                local Dot = Instance.new("Frame")
+                Dot.Size = UDim2.new(0, 6, 0, 6)
+                Dot.Position = UDim2.new(0, 8, 0.5, -3)
+                Dot.BackgroundColor3 = isOn and T.ACCENT or T.DOT_OFF
+                Dot.BorderSizePixel = 0
+                Dot.Parent = ToggleBtn
+                addCorner(Dot, 999)
+
+                table.insert(ToggleRegistry, {
+                    Btn = ToggleBtn,
+                    Dot = Dot,
+                    Stroke = tStroke,
+                    GetState = function() return isOn end,
+                })
+
+                ToggleBtn.MouseEnter:Connect(function()
+                    TweenService:Create(tStroke, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        Color = T.ACCENT,
+                        Transparency = 0.14,
+                    }):Play()
+                    TweenService:Create(ToggleBtn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        BackgroundColor3 = isOn and makeTintedColor(T.BG_BTN, T.ACCENT, 0.36) or makeTintedColor(T.BG_BTN, T.ACCENT, 0.14),
+                    }):Play()
+                end)
+
+                ToggleBtn.MouseLeave:Connect(function()
+                    TweenService:Create(tStroke, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        Color = isOn and T.ACCENT or T.STROKE,
+                        Transparency = isOn and 0.20 or 0.68,
+                    }):Play()
+                    TweenService:Create(ToggleBtn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        BackgroundColor3 = isOn and makeTintedColor(T.BG_BTN, T.ACCENT, 0.28) or T.BG_BTN,
+                    }):Play()
+                end)
+
+                ToggleBtn.MouseButton1Click:Connect(function()
+                    isOn = not isOn
+                    ToggleBtn.Text = text .. ": " .. (isOn and "ON" or "OFF")
+
+                    btnScale.Scale = 0.96
+                    TweenService:Create(btnScale, TweenInfo.new(0.20, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+                        Scale = 1,
+                    }):Play()
+
+                    if isOn then
+                        Dot.Size = UDim2.new(0, 9, 0, 9)
+                        Dot.Position = UDim2.new(0, 6.5, 0.5, -4.5)
+                        TweenService:Create(Dot, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+                            Size = UDim2.new(0, 6, 0, 6),
+                            Position = UDim2.new(0, 8, 0.5, -3),
+                        }):Play()
+                    end
+
+                    TweenService:Create(Dot, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                        BackgroundColor3 = isOn and T.ACCENT or T.DOT_OFF,
+                    }):Play()
+                    TweenService:Create(ToggleBtn, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                        BackgroundColor3 = isOn and makeTintedColor(T.BG_BTN, T.ACCENT, 0.28) or T.BG_BTN,
+                    }):Play()
+                    TweenService:Create(tStroke, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                        Color = isOn and T.ACCENT or T.STROKE,
+                        Transparency = isOn and 0.20 or 0.68,
+                    }):Play()
+
+                    ShowTopToggleBanner(text, isOn)
+
+                    if callback then callback(isOn) end
+                end)
+            end,
+            AddButton = function(self, text, callback)
+                local Btn = Instance.new("TextButton")
+                Btn.BackgroundColor3 = T.BG_BTN
+                Btn.TextColor3 = T.WHITE
+                Btn.Font = Enum.Font.Gotham
+                Btn.TextSize = 12
+                Btn.Text = text
+                Btn.AutoButtonColor = false
+                Btn.Parent = Page
+                addCorner(Btn, 5)
+                local btnScale = Instance.new("UIScale")
+                btnScale.Scale = 1
+                btnScale.Parent = Btn
+                local bStroke = addStroke(Btn, 1, 0.50, T.ACCENT)
+
+                table.insert(ButtonRegistry, {
+                    Btn = Btn,
+                    Stroke = bStroke,
+                })
+
+                Btn.MouseEnter:Connect(function()
+                    TweenService:Create(Btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        BackgroundColor3 = makeTintedColor(T.BG_BTN, T.ACCENT, 0.24),
+                    }):Play()
+                    TweenService:Create(bStroke, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        Transparency = 0.10,
+                    }):Play()
+                end)
+
+                Btn.MouseLeave:Connect(function()
+                    TweenService:Create(Btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        BackgroundColor3 = T.BG_BTN,
+                    }):Play()
+                    TweenService:Create(bStroke, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        Transparency = 0.50,
+                    }):Play()
+                end)
+
+                Btn.MouseButton1Click:Connect(function()
+                    btnScale.Scale = 0.95
+                    TweenService:Create(btnScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+                        Scale = 1,
+                    }):Play()
+                    TweenService:Create(Btn, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        BackgroundColor3 = T.ACCENT,
+                    }):Play()
+                    TweenService:Create(bStroke, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        Transparency = 0.0,
+                    }):Play()
+                    task.delay(0.12, function()
+                        TweenService:Create(Btn, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                            BackgroundColor3 = T.BG_BTN,
+                        }):Play()
+                        TweenService:Create(bStroke, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                            Transparency = 0.50,
+                        }):Play()
+                    end)
+                    if callback then callback() end
+                end)
+            end,
+        }
+    end
+
+    -- Entrance pop-in animation
+    TweenService:Create(Main, TweenInfo.new(0.30, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Position = anchoredPos,
+    }):Play()
+    TweenService:Create(MainScale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Scale = metrics.uiScale,
+    }):Play()
+
+    return MemoMenu
+end
+
+-- [TESTING THE UI]
+local Menu = MemoMenu:CreateWindow("MEMO UI")
+
+local Tab1 = Menu:CreateTab("Main")
+Tab1:AddToggle("Silent Aim", false, function(state) print("Silent Aim:", state) end)
+Tab1:AddToggle("Rapid Fire", false, function(state) print("Rapid Fire:", state) end)
+Tab1:AddToggle("No Recoil", true, function(state) print("No Recoil:", state) end)
+Tab1:AddToggle("God Mode", false, function(state) print("God Mode:", state) end)
+
+local Tab2 = Menu:CreateTab("Visuals")
+Tab2:AddToggle("ESP Players", false, function(state) print("ESP:", state) end)
+Tab2:AddToggle("Show FOV", true, function(state) print("FOV:", state) end)
+
+local Tab3 = Menu:CreateTab("Movement")
+Tab3:AddToggle("Fly", false, function(state) print("Fly:", state) end)
+Tab3:AddToggle("Noclip", false, function(state) print("Noclip:", state) end)
+
+local Tab4 = Menu:CreateTab("Settings")
+Tab4:AddToggle("Device Spoof", false, function(state) print("Spoof:", state) end)
+Tab4:AddButton("Cycle Accent", function()
+    local newCol = Menu:CycleAccent()
+    print("Accent & Matched Theme:", newCol)
+end)
+Tab4:AddButton("Cycle Theme", function()
+    local newTheme = Menu:CycleTheme()
+    print("Theme:", newTheme)
+end)
+Tab4:AddButton("Save Config", function() print("Config Saved!") end)
+Tab4:AddButton("Reset Config", function() print("Config Reset!") end)
+Tab4:AddButton("Close Menu", function()
+    Menu:SetVisible(false, false)
+end)
+
+print("[+] MEMO UI Loaded.")
+
